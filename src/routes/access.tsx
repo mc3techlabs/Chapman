@@ -196,9 +196,10 @@ accessRoutes.get("/admin/access", async (c) => {
   const { session, admin, canWrite } = ctx;
   const store = getStore(c);
 
-  const [dds, rvps, admins, viewers] = await Promise.all([
+  const [dds, rvps, eds, admins, viewers] = await Promise.all([
     store.listProfilesByRole("district_director"),
     store.listProfilesByRole("rvp"),
+    store.listProfilesByRole("executive_director"),
     store.listProfilesByRole("admin"),
     store.listProfilesByRole("admin_readonly"),
   ]);
@@ -236,6 +237,7 @@ accessRoutes.get("/admin/access", async (c) => {
         <Kpi label="Chapter logins issued" value={fmtNumber(provisioned)} tone="green" />
         <Kpi label="District Directors" value={fmtNumber(dds.length)} tone="blue" />
         <Kpi label="Regional VPs" value={fmtNumber(rvps.length)} tone="blue" />
+        <Kpi label="Executive Director" value={fmtNumber(eds.length)} tone="blue" />
         <Kpi label="Admins" value={fmtNumber(admins.length + viewers.length)} tone="blue" />
       </div>
 
@@ -264,8 +266,9 @@ accessRoutes.get("/admin/access", async (c) => {
           }
         >
           <p class="muted small">
-            District Directors and RVPs are named individuals. They receive an email invite and set
-            their own password; their whole review scope is assigned automatically.
+            District Directors, RVPs, and the Executive Director are named individuals. They receive
+            an email invite and set their own password; a District Director's or RVP's review scope
+            is assigned automatically.
           </p>
         </Card>
 
@@ -636,9 +639,10 @@ accessRoutes.get("/admin/access/reviewers", async (c) => {
   if (ctx instanceof Response) return ctx;
   const { session, admin, canWrite } = ctx;
   const store = getStore(c);
-  const [dds, rvps, units] = await Promise.all([
+  const [dds, rvps, eds, units] = await Promise.all([
     store.listProfilesByRole("district_director"),
     store.listProfilesByRole("rvp"),
+    store.listProfilesByRole("executive_director"),
     store.listOrgUnits(),
   ]);
 
@@ -660,10 +664,13 @@ accessRoutes.get("/admin/access/reviewers", async (c) => {
     pendingEmails = new Set(
       users.filter((u: any) => !u.email_confirmed_at).map((u: any) => (u.email ?? "").toLowerCase())
     );
-    const profileIds = new Set([...dds, ...rvps].map((p: any) => p.id));
+    const profileIds = new Set([...dds, ...rvps, ...eds].map((p: any) => p.id));
     orphaned = users.filter((u: any) => {
       const rc = u.user_metadata?.role_code;
-      return (rc === "district_director" || rc === "rvp") && !profileIds.has(u.id);
+      return (
+        (rc === "district_director" || rc === "rvp" || rc === "executive_director") &&
+        !profileIds.has(u.id)
+      );
     });
   }
 
@@ -748,7 +755,7 @@ accessRoutes.get("/admin/access/reviewers", async (c) => {
     <>
       <PageHead
         title="Reviewers"
-        lede="District Directors and RVPs who review chapter submissions in parallel."
+        lede="District Directors and RVPs who review chapter submissions in parallel, and the Executive Director who gives final approval."
         actions={
           <a class="btn secondary" href="/admin/access">
             Back
@@ -772,9 +779,10 @@ accessRoutes.get("/admin/access/reviewers", async (c) => {
       {canWrite ? (
         <Card title="Invite a reviewer">
           <p class="muted small">
-            Supabase emails an invitation; the reviewer sets their own password. Their review scope is
-            assigned automatically — a District Director is linked to every chapter in their district,
-            an RVP to every chapter in their region.
+            Supabase emails an invitation; the reviewer sets their own password. A District
+            Director's or RVP's review scope is assigned automatically — linked to every chapter in
+            their district or region. The Executive Director has national scope, so district/region
+            don't apply.
           </p>
           <form method="post" action="/admin/access/reviewers/invite" class="grid grid-3" style="margin-top:12px;">
             <label class="field">
@@ -790,6 +798,7 @@ accessRoutes.get("/admin/access/reviewers", async (c) => {
               <select name="role">
                 <option value="district_director">District Director</option>
                 <option value="rvp">Regional Vice President</option>
+                <option value="executive_director">Executive Director</option>
               </select>
             </label>
             <label class="field">
@@ -842,7 +851,11 @@ accessRoutes.get("/admin/access/reviewers", async (c) => {
                     <tr>
                       <td class="mono tiny">{u.email}</td>
                       <td class="small">
-                        {u.user_metadata?.role_code === "rvp" ? "RVP" : "District Director"}
+                        {u.user_metadata?.role_code === "rvp"
+                          ? "RVP"
+                          : u.user_metadata?.role_code === "executive_director"
+                            ? "Executive Director"
+                            : "District Director"}
                       </td>
                       <td class="small">{u.user_metadata?.district ?? u.user_metadata?.region ?? "—"}</td>
                       {canWrite ? (
@@ -865,6 +878,7 @@ accessRoutes.get("/admin/access/reviewers", async (c) => {
 
       <div style="margin-top:16px;">{rowsFor(dds, "District Directors")}</div>
       <div style="margin-top:16px;">{rowsFor(rvps, "Regional Vice Presidents")}</div>
+      <div style="margin-top:16px;">{rowsFor(eds, "Executive Director")}</div>
     </>
   );
   return renderPage(c, { title: "Reviewers", session, body });
@@ -877,7 +891,10 @@ accessRoutes.post("/admin/access/reviewers/invite", async (c) => {
   if (!admin) return c.redirect("/admin/access/reviewers?err=Service%20role%20not%20configured");
   const form = await c.req.formData();
   const email = String(form.get("email") ?? "").trim();
-  const role = (String(form.get("role") ?? "district_director") as "district_director" | "rvp");
+  const role = (String(form.get("role") ?? "district_director") as
+    | "district_director"
+    | "rvp"
+    | "executive_director");
   const fullName = String(form.get("full_name") ?? "").trim();
   const district = String(form.get("district") ?? "").trim() || null;
   const region = String(form.get("region") ?? "").trim() || null;
@@ -887,7 +904,8 @@ accessRoutes.post("/admin/access/reviewers/invite", async (c) => {
   if (!res.ok) {
     return c.redirect(`/admin/access/reviewers?err=${encodeURIComponent(res.message ?? "Invite failed")}`);
   }
-  const scopeNote = role === "district_director" ? district ?? "—" : region ?? "—";
+  const scopeNote =
+    role === "district_director" ? district ?? "—" : role === "rvp" ? region ?? "—" : "National";
   return c.redirect(
     `/admin/access/reviewers?ok=${encodeURIComponent(
       `Invite sent to ${email} (${role.replace(/_/g, " ")}, ${scopeNote}) — scope assigned.`
@@ -953,7 +971,12 @@ accessRoutes.post("/admin/access/reviewers/:id/repair", async (c) => {
     return c.redirect("/admin/access/reviewers?err=Account%20not%20found");
   }
   const meta = data.user.user_metadata ?? {};
-  const role = meta.role_code === "rvp" ? "rvp" : "district_director";
+  const role =
+    meta.role_code === "rvp"
+      ? "rvp"
+      : meta.role_code === "executive_director"
+        ? "executive_director"
+        : "district_director";
   const district = meta.district ?? null;
   const region = meta.region ?? null;
 
@@ -967,7 +990,9 @@ accessRoutes.post("/admin/access/reviewers/:id/repair", async (c) => {
   if (!res.ok) {
     return c.redirect(`/admin/access/reviewers?err=${encodeURIComponent(res.message ?? "Repair failed")}`);
   }
-  await syncReviewerAssignments(admin, id, role, { district, region });
+  if (role === "district_director" || role === "rvp") {
+    await syncReviewerAssignments(admin, id, role, { district, region });
+  }
   return c.redirect(`/admin/access/reviewers?ok=${encodeURIComponent(`Profile created for ${data.user.email}.`)}`);
 });
 
