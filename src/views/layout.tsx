@@ -167,14 +167,23 @@ export const DemoBanner: FC<{
           <option value="executive_director" selected={persona === "executive_director"}>
             Executive Director
           </option>
+          <option value="rvp:Eastern" selected={persona === "rvp:Eastern"}>
+            RVP — Eastern
+          </option>
           <option value="rvp:Southern" selected={persona === "rvp:Southern"}>
             RVP — Southern
+          </option>
+          <option value="district_director:New York" selected={persona === "district_director:New York"}>
+            District Director — New York
           </option>
           <option value="district_director:Alabama" selected={persona === "district_director:Alabama"}>
             District Director — Alabama
           </option>
           <option value="chapter:1" selected={persona === "chapter:1"}>
-            Chapter Login — Alpha (1)
+            Chapter Login — Alpha (1, Collegiate)
+          </option>
+          <option value="chapter:125" selected={persona === "chapter:125"}>
+            Chapter Login — Alpha Gamma Lambda (125, Alumni)
           </option>
           <option value="chapter:23" selected={persona === "chapter:23"}>
             Chapter Login — Alpha Alpha (23)
