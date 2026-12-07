@@ -454,6 +454,52 @@ export async function setAccountActive(
 }
 
 /**
+ * Permanently removes a reviewer's login and profile — unlike
+ * setAccountActive, this cannot be undone. reviewer_assignments has no
+ * cascade on its profile FKs, so those are cleared first (the chapters just
+ * go back to needing a reviewer assigned). profiles.id cascades from
+ * auth.users on delete, but approval_actions/documents reference profiles
+ * with no cascade — deleting a reviewer who has actually approved or
+ * reviewed something fails with a foreign-key violation (Postgres code
+ * 23503) by design, so that audit trail can't be silently lost; the caller
+ * is expected to deactivate instead in that case.
+ */
+export async function deleteReviewerAccount(
+  admin: SupabaseClient,
+  profileId: string
+): Promise<{ ok: boolean; message?: string }> {
+  await admin
+    .from("reviewer_assignments")
+    .update({ district_director_profile_id: null })
+    .eq("district_director_profile_id", profileId);
+  await admin
+    .from("reviewer_assignments")
+    .update({ regional_vice_president_profile_id: null })
+    .eq("regional_vice_president_profile_id", profileId);
+
+  const { error: profileError } = await admin.from("profiles").delete().eq("id", profileId);
+  if (profileError) {
+    if (profileError.code === "23503") {
+      return {
+        ok: false,
+        message:
+          "Can't delete — this account has review or approval history on record. Deactivate instead to keep the audit trail intact.",
+      };
+    }
+    return { ok: false, message: profileError.message };
+  }
+
+  const { error: authError } = await admin.auth.admin.deleteUser(profileId);
+  if (authError) {
+    return {
+      ok: false,
+      message: `Profile deleted, but removing the login failed: ${authError.message}`,
+    };
+  }
+  return { ok: true };
+}
+
+/**
  * Assigns a reviewer to every chapter in their scope. A DD is linked as the
  * district director for all chapters in their district; an RVP as the regional
  * VP for all chapters in their region. Idempotent (upsert on chapter_id).
