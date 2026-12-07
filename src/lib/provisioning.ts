@@ -253,7 +253,7 @@ export async function provisionChapterLogins(
 export interface ReviewerInput {
   email: string;
   fullName: string;
-  role: "district_director" | "rvp";
+  role: "district_director" | "rvp" | "executive_director";
   district?: string | null;
   region?: string | null;
   origin: string;
@@ -297,10 +297,14 @@ export async function createReviewerAccount(
     region: input.role === "rvp" ? input.region ?? null : null,
   });
   if (!scopeRes.ok) return { ok: false, userId, email, message: scopeRes.message };
-  await syncReviewerAssignments(admin, userId, input.role, {
-    district: input.district ?? null,
-    region: input.region ?? null,
-  });
+  // The Executive Director is a single national-scope role with no
+  // district/region to fan assignments out across — nothing to sync.
+  if (input.role === "district_director" || input.role === "rvp") {
+    await syncReviewerAssignments(admin, userId, input.role, {
+      district: input.district ?? null,
+      region: input.region ?? null,
+    });
+  }
   return { ok: true, userId, email };
 }
 
