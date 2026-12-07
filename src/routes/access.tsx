@@ -10,6 +10,7 @@ import {
   chapterEmail,
   createAdminAccount,
   createReviewerAccount,
+  deleteReviewerAccount,
   listAllAuthUsers,
   provisionChapterLogin,
   provisionChapterLogins,
@@ -735,6 +736,15 @@ accessRoutes.get("/admin/access/reviewers", async (c) => {
                               {p.is_active ? "Deactivate" : "Reactivate"}
                             </button>
                           </form>
+                          <form
+                            method="post"
+                            action={`/admin/access/reviewers/${p.id}/delete`}
+                            onsubmit="return confirm('Permanently delete this reviewer account? This cannot be undone. Accounts with review or approval history are not deletable — deactivate those instead.')"
+                          >
+                            <button class="btn secondary small" type="submit" style="color:#b42318;">
+                              Delete
+                            </button>
+                          </form>
                         </>
                       ) : null}
                     </td>
@@ -859,10 +869,19 @@ accessRoutes.get("/admin/access/reviewers", async (c) => {
                       </td>
                       <td class="small">{u.user_metadata?.district ?? u.user_metadata?.region ?? "—"}</td>
                       {canWrite ? (
-                        <td>
+                        <td class="row" style="gap:6px;">
                           <form method="post" action={`/admin/access/reviewers/${u.id}/repair`}>
                             <button class="btn gold small" type="submit">
                               Repair
+                            </button>
+                          </form>
+                          <form
+                            method="post"
+                            action={`/admin/access/reviewers/${u.id}/delete`}
+                            onsubmit="return confirm('Permanently delete this invited-but-never-completed account? This cannot be undone.')"
+                          >
+                            <button class="btn secondary small" type="submit" style="color:#b42318;">
+                              Delete
                             </button>
                           </form>
                         </td>
@@ -1011,6 +1030,23 @@ accessRoutes.post("/admin/access/reviewers/:id/active", async (c) => {
   return c.redirect(
     `/admin/access/reviewers?ok=${encodeURIComponent(active ? "Account reactivated." : "Account deactivated.")}`
   );
+});
+
+accessRoutes.post("/admin/access/reviewers/:id/delete", async (c) => {
+  const ctx = await requireAdmin(c);
+  if (ctx instanceof Response) return ctx;
+  const { admin } = ctx;
+  if (!admin) return c.redirect("/admin/access/reviewers?err=Service%20role%20not%20configured");
+  const id = c.req.param("id");
+
+  const { data } = await admin.auth.admin.getUserById(id);
+  const email = data?.user?.email ?? "Account";
+
+  const res = await deleteReviewerAccount(admin, id);
+  if (!res.ok) {
+    return c.redirect(`/admin/access/reviewers?err=${encodeURIComponent(res.message ?? "Delete failed")}`);
+  }
+  return c.redirect(`/admin/access/reviewers?ok=${encodeURIComponent(`${email} deleted.`)}`);
 });
 
 /* ======================================================================== */
